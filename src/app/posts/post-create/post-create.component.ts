@@ -9,6 +9,14 @@ import { Post } from "../post.model";
 import { JuliaSettingsComponent } from "./julia-settings.component";
 import { mimeType } from "./mime-type.validator";
 import { AuthService } from "../../auth/auth.service";
+import {
+  CoordinateBounds,
+  formatCoordinate,
+  formatCoordinateBounds,
+  getCoordinateForSubmission,
+  getCoordinateCenter,
+  getSelectedBounds
+} from "./coordinate-math";
 
 @Component({
   selector: "app-post-create",
@@ -68,10 +76,14 @@ export class PostCreateComponent implements OnInit, OnDestroy {
   private parentId: string;
   private authStatusSub: Subscription;
 
-  private xMinInit;
-  private xMaxInit;
-  private yMinInit;
-  private yMaxInit;
+  private xMinInit: string;
+  private xMaxInit: string;
+  private yMinInit: string;
+  private yMaxInit: string;
+  private preciseBounds: CoordinateBounds;
+  private displayedBounds: CoordinateBounds;
+  private preciseJuliaConstants: { xC: string; yC: string };
+  private displayedJuliaConstants: { xC: string; yC: string };
 
   constructor(
     public postsService: PostsService,
@@ -81,14 +93,18 @@ export class PostCreateComponent implements OnInit, OnDestroy {
   ) {}
 
   setDefaultsOnCreate() {
+    this.preciseBounds = null;
+    this.displayedBounds = null;
+    this.preciseJuliaConstants = null;
+    this.displayedJuliaConstants = null;
     this.form.setValue({
       title: this.isJulia ? "Default Julia Set" : "Default Mandelbrot Set",
-      xMin: this.isJulia ?   -1.5 : -2.5,
-      xMax: this.isJulia ?    1.5 :  1.0,
-      yMin: this.isJulia ?   -1.5 : -1.3,
-      yMax: this.isJulia ?    1.5 :  1.3,
-      xC:   this.isJulia ?  0.285 :  0.0,
-      yC:   this.isJulia ?   0.01 :  0.0,
+      xMin: this.isJulia ? "-1.5" : "-2.5",
+      xMax: this.isJulia ?  "1.5" :  "1",
+      yMin: this.isJulia ? "-1.5" : "-1.3",
+      yMax: this.isJulia ?  "1.5" :  "1.3",
+      xC:   this.isJulia ? "0.285" : "0",
+      yC:   this.isJulia ?  "0.01" : "0",
       contours: this.contourList[1].value,
       theme: this.themes[2].value,
       iterations: this.iterationList[2].value,
@@ -98,14 +114,27 @@ export class PostCreateComponent implements OnInit, OnDestroy {
   }
 
   setDefaultsOnChange() {
+    const xC = this.isJulia
+      ? getCoordinateCenter(this.getBoundValue("xMin"), this.getBoundValue("xMax"))
+      : "0.0";
+    const yC = this.isJulia
+      ? getCoordinateCenter(this.getBoundValue("yMin"), this.getBoundValue("yMax"))
+      : "0.0";
+    this.preciseBounds = null;
+    this.displayedBounds = null;
+    this.preciseJuliaConstants = this.isJulia ? { xC: xC, yC: yC } : null;
+    this.displayedJuliaConstants = {
+      xC: formatCoordinate(xC),
+      yC: formatCoordinate(yC)
+    };
     this.form.setValue({
       title: this.isJulia ? "Example Julia Set" : "Example Mandelbrot Set",
-      xMin: this.isJulia ?   -1.5 : -2.5,
-      xMax: this.isJulia ?    1.5 :  1.0,
-      yMin: this.isJulia ?   -1.5 : -1.3,
-      yMax: this.isJulia ?    1.5 :  1.3,
-      xC: this.isJulia ? 0.5 * (Number(this.form.value.xMin) + Number(this.form.value.xMax)) : 0.0,
-      yC: this.isJulia ? 0.5 * (Number(this.form.value.yMin) + Number(this.form.value.yMax)) : 0.0,
+      xMin: this.isJulia ? "-1.5" : "-2.5",
+      xMax: this.isJulia ?  "1.5" :  "1",
+      yMin: this.isJulia ? "-1.5" : "-1.3",
+      yMax: this.isJulia ?  "1.5" :  "1.3",
+      xC: this.displayedJuliaConstants.xC,
+      yC: this.displayedJuliaConstants.yC,
       contours: this.form.value.contours,
       theme: this.form.value.theme,
       iterations: this.form.value.iterations,
@@ -171,25 +200,40 @@ export class PostCreateComponent implements OnInit, OnDestroy {
 
           this.isJulia = this.post.fractal != null && this.post.fractal == "2" ? true : false;
           this.parentId = this.post.parentId;
-
-          this.form.setValue({
-            title: this.post.title,
+          this.preciseBounds = {
             xMin: this.post.xMin,
             xMax: this.post.xMax,
             yMin: this.post.yMin,
-            yMax: this.post.yMax,
+            yMax: this.post.yMax
+          };
+          this.displayedBounds = formatCoordinateBounds(this.preciseBounds);
+          this.preciseJuliaConstants = {
             xC: this.post.xC != null ? this.post.xC : "0.0",
-            yC: this.post.yC != null ? this.post.yC : "0.0",
+            yC: this.post.yC != null ? this.post.yC : "0.0"
+          };
+          this.displayedJuliaConstants = {
+            xC: formatCoordinate(this.preciseJuliaConstants.xC),
+            yC: formatCoordinate(this.preciseJuliaConstants.yC)
+          };
+
+          this.form.setValue({
+            title: this.post.title,
+            xMin: this.displayedBounds.xMin,
+            xMax: this.displayedBounds.xMax,
+            yMin: this.displayedBounds.yMin,
+            yMax: this.displayedBounds.yMax,
+            xC: this.displayedJuliaConstants.xC,
+            yC: this.displayedJuliaConstants.yC,
             contours: this.post.contours != null ? this.post.contours : this.contourList[1].value,
             theme: this.post.theme != null ? this.post.theme : this.themes[9].value,
             iterations: this.post.iterations != null ? this.post.iterations : this.iterationList[1].value,
             size: this.post.size != null ? this.post.size : this.sizeList[2].value,
             fractal: this.post.fractal != null ? this.post.fractal : "1"
           });
-          this.xMinInit = Number(this.post.xMin);
-          this.xMaxInit = Number(this.post.xMax);
-          this.yMinInit = Number(this.post.yMin);
-          this.yMaxInit = Number(this.post.yMax);
+          this.xMinInit = this.post.xMin;
+          this.xMaxInit = this.post.xMax;
+          this.yMinInit = this.post.yMin;
+          this.yMaxInit = this.post.yMax;
         });
       } else {
         this.mode = "create";
@@ -208,12 +252,12 @@ export class PostCreateComponent implements OnInit, OnDestroy {
       this.postsService.addPost(
         this.mode === "clone" ? this.postId : null,
         this.form.value.title,
-        this.form.value.xMin,
-        this.form.value.xMax,
-        this.form.value.yMin,
-        this.form.value.yMax,
-        this.form.value.xC,
-        this.form.value.yC,
+        this.getBoundValue("xMin"),
+        this.getBoundValue("xMax"),
+        this.getBoundValue("yMin"),
+        this.getBoundValue("yMax"),
+        this.getJuliaConstantValue("xC"),
+        this.getJuliaConstantValue("yC"),
         this.form.value.contours,
         this.form.value.theme,
         this.form.value.iterations,
@@ -226,12 +270,12 @@ export class PostCreateComponent implements OnInit, OnDestroy {
         this.postId,
         this.parentId,
         this.form.value.title,
-        this.form.value.xMin,
-        this.form.value.xMax,
-        this.form.value.yMin,
-        this.form.value.yMax,
-        this.form.value.xC,
-        this.form.value.yC,
+        this.getBoundValue("xMin"),
+        this.getBoundValue("xMax"),
+        this.getBoundValue("yMin"),
+        this.getBoundValue("yMax"),
+        this.getJuliaConstantValue("xC"),
+        this.getJuliaConstantValue("yC"),
         this.form.value.contours,
         this.form.value.theme,
         this.form.value.iterations,
@@ -249,39 +293,25 @@ export class PostCreateComponent implements OnInit, OnDestroy {
 
   getRange($event) {
     const range = $event;
-    const nPx = range[4];
-    const nPy = range[5];
-
-    let vPx;
-    let vPy;
-    let startX;
-    let startY;
-    const ratio = (this.xMaxInit - this.xMinInit) / (this.yMaxInit - this.yMinInit);
-    if (ratio < nPx / nPy) {
-      vPx = ratio * nPy;
-      vPy = nPy;
-      startX = 0.5 * (nPx - vPx);
-      startY = 0;
-    }
-    else {
-      vPx = nPx;
-      vPy = nPx / ratio;
-      startX = 0;
-      startY = 0.5 * (nPy - vPy);
-    }
-
-    let deltaX = (this.xMaxInit - this.xMinInit) / vPx;
-    let deltaY = (this.yMaxInit - this.yMinInit) / vPy;
-    let xMin = this.xMinInit + (range[0] - startX) * deltaX;
-    let xMax = this.xMinInit + (range[2] - startX) * deltaX;
-    let yMin = this.yMaxInit - (range[3] - startY) * deltaY;
-    let yMax = this.yMaxInit - (range[1] - startY) * deltaY;
+    const selectedBounds = getSelectedBounds(
+      {
+        xMin: this.xMinInit,
+        xMax: this.xMaxInit,
+        yMin: this.yMinInit,
+        yMax: this.yMaxInit
+      },
+      range,
+      range[4],
+      range[5]
+    );
+    this.preciseBounds = selectedBounds;
+    this.displayedBounds = formatCoordinateBounds(selectedBounds);
     this.form.setValue({
       title: this.form.value.title,
-      xMin: xMin,
-      xMax: xMax,
-      yMin: yMin,
-      yMax: yMax,
+      xMin: this.displayedBounds.xMin,
+      xMax: this.displayedBounds.xMax,
+      yMin: this.displayedBounds.yMin,
+      yMax: this.displayedBounds.yMax,
       xC: this.form.value.xC,
       yC: this.form.value.yC,
       contours: this.form.value.contours,
@@ -309,5 +339,29 @@ export class PostCreateComponent implements OnInit, OnDestroy {
 
   toggleAdvancedPanel() {
     this.showAdvancedPanel = !this.showAdvancedPanel;
+  }
+
+  private getBoundValue(key: keyof CoordinateBounds): string {
+    if (this.preciseBounds && this.displayedBounds &&
+        this.form.value[key] === this.displayedBounds[key]) {
+      return getCoordinateForSubmission(
+        this.form.value[key],
+        this.preciseBounds[key],
+        this.displayedBounds[key]
+      );
+    }
+    return this.form.value[key];
+  }
+
+  private getJuliaConstantValue(key: "xC" | "yC"): string {
+    if (this.preciseJuliaConstants && this.displayedJuliaConstants &&
+        this.form.value[key] === this.displayedJuliaConstants[key]) {
+      return getCoordinateForSubmission(
+        this.form.value[key],
+        this.preciseJuliaConstants[key],
+        this.displayedJuliaConstants[key]
+      );
+    }
+    return this.form.value[key];
   }
 }
