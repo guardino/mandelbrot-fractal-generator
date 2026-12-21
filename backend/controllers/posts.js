@@ -1,4 +1,5 @@
-const execSync = require('child_process').execSync;
+const execFileSync = require('child_process').execFileSync;
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require("path");
 const imageStorageDirectory = require("../image-storage");
@@ -220,15 +221,8 @@ function generateMandelbrot(req) {
     mandelbrot_exe += ".exe";
   }
 
-  const mandelbrotPath = path.join(__dirname, "../mandelbrot/", mandelbrot_exe);
-  tempDir = getTempDir();
-  const commandOptions = "cd " + tempDir + " && " +
-    "\"" + mandelbrotPath + "\"" +
-    " -c " + req.body.contours +
-    " -f " + req.body.fractal +
-    " -i " + req.body.iterations +
-    " -s " + req.body.size +
-    " -t " + req.body.theme;
+  const mandelbrotPath = path.join(__dirname, "../mandelbrot", mandelbrot_exe);
+  const outputPrefix = "post-" + process.pid + "-" + Date.now() + "-" + crypto.randomBytes(8).toString("hex");
   const rawCoordinateArgs = [
     req.body.xMin,
     req.body.xMax,
@@ -238,7 +232,15 @@ function generateMandelbrot(req) {
     req.body.fractal == "2" ? req.body.yC : "0.0"
   ];
   const coordinateArgs = rawCoordinateArgs.map(formatCoordinateForCommand);
-  cmd = commandOptions + " " + coordinateArgs.join(" ");
+  const commandArgs = [
+    "-c", String(req.body.contours),
+    "-f", String(req.body.fractal),
+    "-i", String(req.body.iterations),
+    "-s", String(req.body.size),
+    "-t", String(req.body.theme),
+    "-o", outputPrefix,
+    ...coordinateArgs
+  ];
   const displayX = formatCoordinateRange(coordinateArgs[0], coordinateArgs[1]);
   const displayY = formatCoordinateRange(coordinateArgs[2], coordinateArgs[3]);
   const displayCoordinateArgs = [
@@ -249,38 +251,33 @@ function generateMandelbrot(req) {
     formatCoordinate(coordinateArgs[4]),
     formatCoordinate(coordinateArgs[5])
   ];
-  console.log("RUNNING: " + commandOptions + " " + displayCoordinateArgs.join(" "));
-  result = execSync(cmd);
+  console.log("RUNNING: " + mandelbrotPath + " " + commandArgs.slice(0, -6).join(" ") + " " + displayCoordinateArgs.join(" "));
 
-  const imageFilename = Date.now() + ".png";
-
-  fs.renameSync(tempDir + "/contours.png", path.join(imageStorageDirectory, imageFilename));
-  //fs.rmdirSync(tempDir, { recursive: true });  // requires Node.js >= 12.0
-  deleteFolderRecursive(tempDir);
+  const imageFilename = outputPrefix + ".png";
+  const imageFilePath = path.join(imageStorageDirectory, imageFilename);
+  const generatedFiles = [".csv", ".plt", ".txt"].map(extension =>
+    path.join(imageStorageDirectory, outputPrefix + extension)
+  );
+  let generatedImage = false;
+  try {
+    execFileSync(mandelbrotPath, commandArgs, { cwd: imageStorageDirectory });
+    if (!fs.existsSync(imageFilePath)) {
+      throw new Error("Mandelbrot renderer completed without creating its PNG output");
+    }
+    generatedImage = true;
+  } finally {
+    generatedFiles.forEach(file => {
+      if (fs.existsSync(file)) {
+        fs.unlinkSync(file);
+      }
+    });
+    if (!generatedImage && fs.existsSync(imageFilePath)) {
+      fs.unlinkSync(imageFilePath);
+    }
+  }
 
   const url = req.protocol + "://" + req.get("host");
   imagePath = url + "/images/" + imageFilename;
 
   return imagePath;
 }
-
-function getTempDir() {
-  return fs.mkdtempSync("temp-"); 
-}
-
-// https://stackoverflow.com/questions/18052762/remove-directory-which-is-not-empty
-const deleteFolderRecursive = function (directoryPath) {
-  if (fs.existsSync(directoryPath)) {
-    fs.readdirSync(directoryPath).forEach((file, index) => {
-      const curPath = path.join(directoryPath, file);
-      if (fs.lstatSync(curPath).isDirectory()) {
-        // recurse
-        deleteFolderRecursive(curPath);
-      } else {
-        // delete file
-        fs.unlinkSync(curPath);
-      }
-    });
-    fs.rmdirSync(directoryPath);
-  }
-};
