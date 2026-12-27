@@ -47,6 +47,7 @@ deep_dive.pl
  Options:
    -c,  --contours                Contour levels (if omitted will be auto-calculated)
    -d,  --delay                   Delay between frames in 1/100-th of a second [DEFAULT=10]
+   -e,  --endpoints               Generate only the first and last frames
    -f,  --fractal                 Fractal type (1=Mandelbrot, 2=Julia) [DEFAULT=1]
    -h,  --help                    Help usage message
    -i,  --iterations              Number of iterations (if omitted will be auto-calculated)
@@ -73,10 +74,11 @@ independent frame output files.
 use threads;
 use Thread::Queue;
 
-my ($opt_contours, $opt_count, $opt_delay, $opt_fractal, $opt_help, $opt_iterations, $opt_movie, $opt_num, $opt_processes, $opt_reverse, $opt_size, $opt_theme, $opt_verbose, $opt_zoom) = undef;
+my ($opt_contours, $opt_count, $opt_delay, $opt_endpoints, $opt_fractal, $opt_help, $opt_iterations, $opt_movie, $opt_num, $opt_processes, $opt_reverse, $opt_size, $opt_theme, $opt_verbose, $opt_zoom) = undef;
 GetOptions(
             'contours|c=i'                => \$opt_contours,
             'delay|d=i'                   => \$opt_delay,
+            'endpoints|e'                 => \$opt_endpoints,
             'fractal|f=i'                 => \$opt_fractal,
             'help|?'                      => \$opt_help,
             'iterations|i=i'              => \$opt_iterations,
@@ -93,6 +95,7 @@ GetOptions(
 pod2usage(1) if $opt_help;
 
 $opt_delay       = 10 if not defined $opt_delay;
+$opt_endpoints   = 0 if not defined $opt_endpoints;
 $opt_fractal     = 1 if not defined $opt_fractal;
 $opt_movie       = 0 if not defined $opt_movie;
 $opt_processes   = 4 if not defined $opt_processes;
@@ -103,6 +106,7 @@ $opt_verbose     = 0 if not defined $opt_verbose;
 $opt_zoom        = 1.0e10 if not defined $opt_zoom;
 
 die("ERROR: Number of worker threads must be greater than zero\n") if $opt_processes < 1;
+die("ERROR: --endpoints cannot be combined with --movie or --count\n") if $opt_endpoints and ($opt_movie or defined $opt_count);
 
 if ($opt_movie)
 {
@@ -215,7 +219,9 @@ if (defined $opt_count)
 
 print "INFO: Beginning iterations ...\n" if $opt_verbose;
 my @jobs = ();
-my @frame_indices = $opt_reverse ? reverse(0 .. $opt_num-1) : (0 .. $opt_num-1);
+my @frame_indices = $opt_endpoints
+    ? (0, $opt_num-1)
+    : $opt_reverse ? reverse(0 .. $opt_num-1) : (0 .. $opt_num-1);
 my $scale = $opt_reverse ? 1 / $opt_zoom : 1;
 for my $i (@frame_indices)
 {
@@ -230,6 +236,8 @@ for my $i (@frame_indices)
 }
 
 run_frame_jobs(@jobs);
+exit 0 if $opt_endpoints;
+
 check_frames();
 
 generate_movie($opt_delay);
@@ -423,6 +431,7 @@ sub run_frame_jobs
     return if not @jobs;
 
     my $worker_count = @jobs < $opt_processes ? scalar(@jobs) : $opt_processes;
+    print "INFO: Running " . scalar(@jobs) . " frame jobs on $worker_count worker threads\n" if $opt_verbose;
     my $queue = Thread::Queue->new();
     my @workers = map { threads->create(\&frame_worker, $queue) } 1 .. $worker_count;
     $queue->enqueue(@jobs);
