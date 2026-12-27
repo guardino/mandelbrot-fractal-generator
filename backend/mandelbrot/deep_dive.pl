@@ -4,7 +4,7 @@
 # Name:          deep_dive.pl
 # Description:   Generates movie of a deep dive into the Mandelbrot or Julia set
 # Author:        Cesare Guardino
-# Last modified: 14 November 2026
+# Last modified: 27 December 2026
 #######################################################################################
 
 use bignum ( p => -80 );
@@ -175,7 +175,21 @@ $opt_num = get_num($opt_zoom) if not defined $opt_num;
 $opt_iterations = get_iterations($opt_zoom) if not defined $opt_iterations;
 $opt_contours = get_contours($opt_zoom) if not defined $opt_contours;
 
-my $rate = exp( log(1.0/$opt_zoom) / ($opt_num-1) );
+die("ERROR: Number of frames must be at least 2\n") if $opt_num < 2;
+
+my $rate_exponent = log($opt_zoom) / ($opt_num-1);
+my $rate_is_reciprocal = $rate_exponent > 0;
+$rate_exponent = -$rate_exponent if $rate_exponent < 0;
+my $rate_squarings = 0;
+while ($rate_exponent > 1)
+{
+    $rate_exponent /= 2;
+    $rate_squarings++;
+}
+
+my $rate = exp($rate_exponent);
+$rate *= $rate for 1 .. $rate_squarings;
+$rate = 1 / $rate if $rate_is_reciprocal;
 print "INFO: Number of frames = $opt_num\n";
 print "INFO: Iterations = $opt_iterations\n";
 print "INFO: Contours = $opt_contours\n";
@@ -192,7 +206,7 @@ if (defined $opt_count)
         print "INFO: Generating frame $opt_count only ...\n";
         if (not frame_exists($opt_count))
         {
-            my $job = prepare_frame($opt_count);
+            my $job = prepare_frame($opt_count, frame_scale($opt_count));
             run_frame_jobs($job) if defined $job;
         }
         exit 0;
@@ -202,11 +216,17 @@ if (defined $opt_count)
 print "INFO: Beginning iterations ...\n" if $opt_verbose;
 my @jobs = ();
 my @frame_indices = $opt_reverse ? reverse(0 .. $opt_num-1) : (0 .. $opt_num-1);
+my $scale = $opt_reverse ? 1 / $opt_zoom : 1;
 for my $i (@frame_indices)
 {
-    next if frame_exists($i);
-    my $job = prepare_frame($i);
-    push(@jobs, $job) if defined $job;
+    $scale = 1 if $i == 0;
+    $scale = 1 / $opt_zoom if $i == $opt_num-1;
+    if (not frame_exists($i))
+    {
+        my $job = prepare_frame($i, $scale);
+        push(@jobs, $job) if defined $job;
+    }
+    $scale = $opt_reverse ? $scale / $rate : $scale * $rate;
 }
 
 run_frame_jobs(@jobs);
@@ -247,8 +267,10 @@ sub get_num
 
     # Scale point: zoom of 1e15 requires 500 frames
     my $N = log10($zoom) * 500 / 15.0;
+    $N = -$N if $N < 0;
 
-    # Round to int and return
+    # Keep a valid start and end frame, even when the requested zoom is 1.
+    return "2" if $N < 2;
     return sprintf("%.0f", int($N));
 }
 
@@ -330,11 +352,21 @@ sub frame_exists
     return -e $image ? 1 : 0;
 }
 
-sub prepare_frame
+sub frame_scale
 {
     my ($i) = @_;
+    return 1 if $i == 0;
+    return 1 / $opt_zoom if $i == $opt_num-1;
 
-    my $scale = $rate ** $i;
+    my $scale = 1;
+    $scale *= $rate for 1 .. $i;
+    return $scale;
+}
+
+sub prepare_frame
+{
+    my ($i, $scale) = @_;
+
     my $x_min = $x_c - $scale * $delta_x;
     my $x_max = $x_c + $scale * $delta_x;
     my $y_min = $y_c - $scale * $delta_y;
