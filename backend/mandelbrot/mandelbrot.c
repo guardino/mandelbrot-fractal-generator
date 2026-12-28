@@ -21,6 +21,11 @@
 #define MAX_ITERATIONS 2048
 #define MAX_PIXELS 1024
 #define FRACTAL_TYPE 1
+#ifdef REAL_QUAD
+    #define PERTURBATION 1
+#else
+    #define PERTURBATION 0
+#endif
 
 struct cpoint {
     REAL x0, y0;
@@ -35,7 +40,7 @@ struct sregion {
     unsigned int nPx, nPy;
 };
 
-struct cpoint *scanPoints(const struct cregion domain, const struct sregion screen, unsigned int maxIterations, const struct cpoint C, const bool isJulia);
+struct cpoint *scanPoints(const struct cregion domain, const struct sregion screen, unsigned int maxIterations, const struct cpoint C, const bool isJulia, const bool usePerturbation);
 FILE *outputPoints(char *fileName, const struct cpoint *cpoints, const struct cregion domain, const struct sregion screen, unsigned int contourLevels);
 FILE *printPointsInSet(char *fileName, const struct cpoint *cpoints, const struct sregion screen, unsigned int maxIterations, char symbol);
 FILE *createGnuplotScipt(char *fileName, char *pngFile, char *csvFile, unsigned int contourLevels, unsigned int width, unsigned int height, unsigned int colorTheme);
@@ -48,6 +53,7 @@ int main(int argc, char *argv[])
     unsigned int colorTheme = COLOR_THEME;
     unsigned int maxIterations = MAX_ITERATIONS;
     unsigned int fractalType = FRACTAL_TYPE;
+    unsigned int perturbation = PERTURBATION;
     char outputPrefix[256] = "contours";
     char csvFile[264];
     char plotFile[264];
@@ -75,6 +81,10 @@ int main(int argc, char *argv[])
                 break;
             case 'i':
                 maxIterations = atoi(*++argv);
+                --argc;
+                break;
+            case 'p':
+                perturbation = atoi(*++argv);
                 --argc;
                 break;
             case 's':
@@ -106,8 +116,9 @@ int main(int argc, char *argv[])
     }
 
     if (argc < 4) {
-        printf("Usage: mandelbrot [-c contours] [-f fractal] [-i iterations] [-s size] [-t theme] [-o output-prefix] x_min x_max y_min y_max [x_j y_j]\n");
+        printf("Usage: mandelbrot [-c contours] [-f fractal] [-i iterations] [-p perturbation] [-s size] [-t theme] [-o output-prefix] x_min x_max y_min y_max [x_j y_j]\n");
         printf("    x_j and y_j specify the Julia parameter and default to 0.0 when omitted.\n");
+        printf("    -p 1 uses perturbation, -p 0 does not. Default for this build: %d.\n", PERTURBATION);
         printf("Examples:\n");
         printf("    Mandelbrot Set: mandelbrot -c 64 -f 1 -i 2048 -s 1024 -t 3 -2.5 1.0 -1.3 1.3 0.0 0.0\n");
         printf("    Julia Set:      mandelbrot -c 64 -f 2 -i 2048 -s 1024 -t 3 -1.5 1.5 -1.5 1.5 0.45 0.1428\n");
@@ -185,7 +196,7 @@ int main(int argc, char *argv[])
     struct cregion domain = { A, B };
     struct sregion screen = { nPx, nPy };
 
-    struct cpoint *cpoints = scanPoints(domain, screen, maxIterations, C, fractalType == 2);
+    struct cpoint *cpoints = scanPoints(domain, screen, maxIterations, C, fractalType == 2, perturbation != 0);
 
     remove(csvFile);
     remove(plotFile);
@@ -217,10 +228,7 @@ int main(int argc, char *argv[])
     }
 }
 
-#if defined(REAL_QUAD) && !defined(NO_PERTURB)
-#define PERTURB
-
-/* Perturbation: reference orbits are iterated in quad precision, and each pixel
+/* Perturbation: reference orbits are iterated in REAL precision, and each pixel
    iterates only its small difference from a reference in double precision. */
 struct orbit {
     double *x, *y;
@@ -286,23 +294,23 @@ static unsigned int perturbedIterations(const struct orbit *ref, const struct or
 
     return iteration;
 }
-#endif  // PERTURB
-
-struct cpoint *scanPoints(const struct cregion domain, const struct sregion screen, unsigned int maxIterations, const struct cpoint C, const bool isJulia)
+struct cpoint *scanPoints(const struct cregion domain, const struct sregion screen, unsigned int maxIterations, const struct cpoint C, const bool isJulia, const bool usePerturbation)
 {
     struct cpoint *cpoints = malloc(screen.nPx * screen.nPy * sizeof(struct cpoint));
 
     REAL deltaX = (domain.B.x0 - domain.A.x0) / screen.nPx;
     REAL deltaY = (domain.B.y0 - domain.A.y0) / screen.nPy;
 
-#ifdef PERTURB
     // Reference orbit at the centre of the image:
     const REAL xRef = (domain.A.x0 + domain.B.x0) / 2;
     const REAL yRef = (domain.A.y0 + domain.B.y0) / 2;
-    struct orbit ref = isJulia ? referenceOrbit(xRef, yRef, C.x0, C.y0, maxIterations)
-                               : referenceOrbit(0, 0, xRef, yRef, maxIterations);
-    struct orbit critical = isJulia ? referenceOrbit(0, 0, C.x0, C.y0, maxIterations) : ref;
-#endif
+    struct orbit ref = { NULL, NULL, 0 };
+    struct orbit critical = { NULL, NULL, 0 };
+    if (usePerturbation) {
+        ref = isJulia ? referenceOrbit(xRef, yRef, C.x0, C.y0, maxIterations)
+                      : referenceOrbit(0, 0, xRef, yRef, maxIterations);
+        critical = isJulia ? referenceOrbit(0, 0, C.x0, C.y0, maxIterations) : ref;
+    }
 
     // Loop over all screen pixels:
     struct cpoint *ptr = cpoints;
@@ -314,46 +322,47 @@ struct cpoint *scanPoints(const struct cregion domain, const struct sregion scre
             const REAL x0 = domain.A.x0 + deltaX*i;
             const REAL y0 = domain.A.y0 + deltaY*j;
 
-#ifdef PERTURB
-            // Offsets are taken in quad precision, then converted to double:
-            const double offX = (double)(x0 - xRef);
-            const double offY = (double)(y0 - yRef);
-            unsigned int iteration = perturbedIterations(&ref, &critical,
-                isJulia ? offX : 0.0, isJulia ? offY : 0.0,
-                isJulia ? 0.0 : offX, isJulia ? 0.0 : offY,
-                maxIterations);
-#else
-            // Set point C: For Mandelbot sets this is the current sample point. For Julia sets this is contant and pre-defined:
-            const REAL xC = isJulia ? C.x0 : x0;
-            const REAL yC = isJulia ? C.y0 : y0;
-
-            // Set initial values: For Mandelbot sets this 0. For Julia sets this is the current sample point:
-            REAL x = isJulia ? x0 : 0.0;
-            REAL y = isJulia ? y0 : 0.0;
-
             unsigned int iteration = 0;
-            while (x*x + y*y < 4 && iteration < maxIterations)
+            if (usePerturbation)
             {
-                REAL xTemp = x*x - y*y + xC;
-                y = 2*x*y + yC;
-                x = xTemp;
-                iteration++;
+                // Offsets are taken in REAL precision, then converted to double:
+                const double offX = (double)(x0 - xRef);
+                const double offY = (double)(y0 - yRef);
+                iteration = perturbedIterations(&ref, &critical,
+                    isJulia ? offX : 0.0, isJulia ? offY : 0.0,
+                    isJulia ? 0.0 : offX, isJulia ? 0.0 : offY,
+                    maxIterations);
             }
-#endif  // PERTURB
+            else
+            {
+                // Set point C: For Mandelbot sets this is the current sample point. For Julia sets this is contant and pre-defined:
+                const REAL xC = isJulia ? C.x0 : x0;
+                const REAL yC = isJulia ? C.y0 : y0;
+
+                // Set initial values: For Mandelbot sets this 0. For Julia sets this is the current sample point:
+                REAL x = isJulia ? x0 : 0.0;
+                REAL y = isJulia ? y0 : 0.0;
+
+                while (x*x + y*y < 4 && iteration < maxIterations)
+                {
+                    REAL xTemp = x*x - y*y + xC;
+                    y = 2*x*y + yC;
+                    x = xTemp;
+                    iteration++;
+                }
+            }
 
             struct cpoint p = { x0, y0, iteration };
             *ptr++ = p;
         }
     }
 
-#ifdef PERTURB
     if (isJulia) {
         free(critical.x);
         free(critical.y);
     }
     free(ref.x);
     free(ref.y);
-#endif
 
     return cpoints;
 }
