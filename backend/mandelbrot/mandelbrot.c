@@ -217,12 +217,92 @@ int main(int argc, char *argv[])
     }
 }
 
+#if defined(REAL_QUAD) && !defined(NO_PERTURB)
+#define PERTURB
+
+/* Perturbation: reference orbits are iterated in quad precision, and each pixel
+   iterates only its small difference from a reference in double precision. */
+struct orbit {
+    double *x, *y;
+    unsigned int len;
+};
+
+/* Orbit of (x, y) under z -> z^2 + c, stored until it escapes (at least 2 points). */
+static struct orbit referenceOrbit(REAL x, REAL y, const REAL cx, const REAL cy, unsigned int maxIterations)
+{
+    size_t size = (size_t)maxIterations + 2;
+    struct orbit o = { malloc(size * sizeof(double)), malloc(size * sizeof(double)), 0 };
+    if (o.x == NULL || o.y == NULL) {
+        fprintf(stderr, "mandelbrot: out of memory\n");
+        exit(2);
+    }
+
+    while (o.len < size) {
+        o.x[o.len] = (double)x;
+        o.y[o.len] = (double)y;
+        o.len++;
+        if (o.len >= 2 && x*x + y*y >= 4) {
+            break;
+        }
+        REAL xTemp = x*x - y*y + cx;
+        y = 2*x*y + cy;
+        x = xTemp;
+    }
+
+    return o;
+}
+
+/* (dx, dy) is the pixel's initial offset from ref, (dcx, dcy) its offset in c.
+   "critical" is the reference starting at z = 0, used for rebasing. */
+static unsigned int perturbedIterations(const struct orbit *ref, const struct orbit *critical,
+                                        double dx, double dy, const double dcx, const double dcy,
+                                        unsigned int maxIterations)
+{
+    unsigned int m = 0;
+    unsigned int iteration = 0;
+    double x = ref->x[0] + dx;
+    double y = ref->y[0] + dy;
+
+    while (x*x + y*y < 4 && iteration < maxIterations)
+    {
+        const double X = ref->x[m], Y = ref->y[m];
+        const double dxTemp = 2*(X*dx - Y*dy) + dx*dx - dy*dy + dcx;
+        dy = 2*(X*dy + Y*dx) + 2*dx*dy + dcy;
+        dx = dxTemp;
+        m++;
+        iteration++;
+
+        x = ref->x[m] + dx;
+        y = ref->y[m] + dy;
+
+        /* Rebase to avoid glitches, or when the reference runs out */
+        if (x*x + y*y < dx*dx + dy*dy || m == ref->len - 1) {
+            ref = critical;
+            m = 0;
+            dx = x;
+            dy = y;
+        }
+    }
+
+    return iteration;
+}
+#endif  // PERTURB
+
 struct cpoint *scanPoints(const struct cregion domain, const struct sregion screen, unsigned int maxIterations, const struct cpoint C, const bool isJulia)
 {
     struct cpoint *cpoints = malloc(screen.nPx * screen.nPy * sizeof(struct cpoint));
 
     REAL deltaX = (domain.B.x0 - domain.A.x0) / screen.nPx;
     REAL deltaY = (domain.B.y0 - domain.A.y0) / screen.nPy;
+
+#ifdef PERTURB
+    // Reference orbit at the centre of the image:
+    const REAL xRef = (domain.A.x0 + domain.B.x0) / 2;
+    const REAL yRef = (domain.A.y0 + domain.B.y0) / 2;
+    struct orbit ref = isJulia ? referenceOrbit(xRef, yRef, C.x0, C.y0, maxIterations)
+                               : referenceOrbit(0, 0, xRef, yRef, maxIterations);
+    struct orbit critical = isJulia ? referenceOrbit(0, 0, C.x0, C.y0, maxIterations) : ref;
+#endif
 
     // Loop over all screen pixels:
     struct cpoint *ptr = cpoints;
@@ -234,6 +314,15 @@ struct cpoint *scanPoints(const struct cregion domain, const struct sregion scre
             const REAL x0 = domain.A.x0 + deltaX*i;
             const REAL y0 = domain.A.y0 + deltaY*j;
 
+#ifdef PERTURB
+            // Offsets are taken in quad precision, then converted to double:
+            const double offX = (double)(x0 - xRef);
+            const double offY = (double)(y0 - yRef);
+            unsigned int iteration = perturbedIterations(&ref, &critical,
+                isJulia ? offX : 0.0, isJulia ? offY : 0.0,
+                isJulia ? 0.0 : offX, isJulia ? 0.0 : offY,
+                maxIterations);
+#else
             // Set point C: For Mandelbot sets this is the current sample point. For Julia sets this is contant and pre-defined:
             const REAL xC = isJulia ? C.x0 : x0;
             const REAL yC = isJulia ? C.y0 : y0;
@@ -250,11 +339,21 @@ struct cpoint *scanPoints(const struct cregion domain, const struct sregion scre
                 x = xTemp;
                 iteration++;
             }
+#endif  // PERTURB
 
             struct cpoint p = { x0, y0, iteration };
             *ptr++ = p;
         }
     }
+
+#ifdef PERTURB
+    if (isJulia) {
+        free(critical.x);
+        free(critical.y);
+    }
+    free(ref.x);
+    free(ref.y);
+#endif
 
     return cpoints;
 }
