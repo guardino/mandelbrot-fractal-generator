@@ -20,17 +20,8 @@ use constant DELTA_X      => 7.0;
 use constant DELTA_Y      => 5.2;
 use constant TOLERANCE    => 1.0e-6;
 
-my %themes = (
-  "bubblegum" =>  1,
-  "candy"     =>  2,
-  "cosmic"    =>  3,
-  "fire"      =>  4,
-  "floral"    =>  5,
-  "hot"       =>  6,
-  "imperial"  =>  7,
-  "ocean"     =>  8,
-  "rainbow"   =>  9,
-  "volcano"   => 10,
+my @themes = qw(
+  bubblegum candy cosmic fire floral hot imperial ocean rainbow volcano
 );
 
 # POD {{{1
@@ -57,7 +48,9 @@ deep_dive.pl
    -p,  --processes               Number of parallel worker threads [DEFAULT=4]
    -r,  --reverse                 Reverse frame generation [DEFAULT=false]
    -s,  --size                    Frame width in pixels [DEFAULT=1024]
-   -t,  --theme                   Colour theme [DEFAULT=fire]
+   -t,  --theme                   Colour theme name [DEFAULT=fire]
+                                  bubblegum, candy, cosmic, fire, floral,
+                                  hot, imperial, ocean, rainbow, volcano
    -v,  --verbose                 Print extra information and progress [DEFAULT=false]
    -z,  --zoom                    Final zoom level [DEFAULT=1.0e10]
 
@@ -117,17 +110,17 @@ if ($opt_movie)
 die("ERROR: Please specify (x_c y_c) or (x_min x_max y_min y_max)\n") if scalar(@ARGV) < 2;
 die("ERROR: Invalid fractal type (1=Mandelbrot, 2=Julia)\n") if $opt_fractal != 1 and $opt_fractal !=2;
 
-if (not exists($themes{lc $opt_theme}))
+if (not grep { $_ eq lc $opt_theme } @themes)
 {
     print "ERROR: Unknown theme $opt_theme selected. Available themes are:\n" ;
-    foreach my $theme (sort keys(%themes))
+    foreach my $theme (sort @themes)
     {
         print("    $theme\n");
     }
     exit 1;
 }
 
-my $theme_id = $themes{lc $opt_theme};
+my $theme = lc $opt_theme;
 
 my $is_julia = $opt_fractal == 2;
 my $offset = $is_julia ? 2 : 0;
@@ -466,7 +459,7 @@ sub frame_worker
             "-f", $opt_fractal,
             "-i", $opt_iterations,
             "-s", $opt_size,
-            "-t", $theme_id,
+            "-t", $theme,
             "-o", $prefix,
             $x_min, $x_max, $y_min, $y_max, $x_j, $y_j,
         );

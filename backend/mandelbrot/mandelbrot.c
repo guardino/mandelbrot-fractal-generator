@@ -17,7 +17,7 @@
 #endif
 
 #define CONTOUR_LEVELS 64
-#define COLOR_THEME 3
+#define COLOR_THEME "cosmic"
 #define MAX_ITERATIONS 2048
 #define MAX_PIXELS 1024
 #define FRACTAL_TYPE 1
@@ -43,14 +43,15 @@ struct sregion {
 struct cpoint *scanPoints(const struct cregion domain, const struct sregion screen, unsigned int maxIterations, const struct cpoint C, const bool isJulia, const bool usePerturbation);
 FILE *outputPoints(char *fileName, const struct cpoint *cpoints, const struct cregion domain, const struct sregion screen, unsigned int contourLevels);
 FILE *printPointsInSet(char *fileName, const struct cpoint *cpoints, const struct sregion screen, unsigned int maxIterations, char symbol);
-FILE *createGnuplotScipt(char *fileName, char *pngFile, char *csvFile, unsigned int contourLevels, unsigned int width, unsigned int height, unsigned int colorTheme);
-char *getRGBFormula(unsigned int colorTheme);
+FILE *createGnuplotScipt(char *fileName, char *pngFile, char *csvFile, unsigned int contourLevels, unsigned int width, unsigned int height, const char *paletteFormula);
+const char *getRGBFormula(const char *colorTheme);
 
 int main(int argc, char *argv[])
 {
     unsigned int maxPixels = MAX_PIXELS;
     unsigned int contourLevels = CONTOUR_LEVELS;
-    unsigned int colorTheme = COLOR_THEME;
+    const char *colorTheme = COLOR_THEME;
+    const char *paletteFormula;
     unsigned int maxIterations = MAX_ITERATIONS;
     unsigned int fractalType = FRACTAL_TYPE;
     unsigned int perturbation = PERTURBATION;
@@ -64,101 +65,100 @@ int main(int argc, char *argv[])
     REAL xMin = -2.5, xMax = 1.0, yMin = -1.3, yMax = 1.3;
     REAL xC = 0.0, yC = 0.0;
 
-    int c;
-    while (--argc > 6 && (*++argv)[0] == '-')
+    int argIndex = 1;
+    int positionalCount;
+    while (argIndex < argc)
     {
-        bool stopOption = false;
-        while ((c = *++argv[0]) && !isdigit(c))
-        {
-            switch (c) {
-            case 'c':
-                contourLevels = atoi(*++argv);
-                --argc;
-                break;
-            case 'f':
-                fractalType = atoi(*++argv);
-                --argc;
-                break;
-            case 'i':
-                maxIterations = atoi(*++argv);
-                --argc;
-                break;
-            case 'p':
-                perturbation = atoi(*++argv);
-                --argc;
-                break;
-            case 's':
-                maxPixels = atoi(*++argv);
-                --argc;
-                break;
-            case 't':
-                colorTheme = atoi(*++argv);
-                --argc;
-                break;
-            case 'o':
-                if (strlen(*++argv) >= sizeof(outputPrefix)) {
-                    fprintf(stderr, "mandelbrot: output prefix is too long\n");
-                    return 1;
-                }
-                strcpy(outputPrefix, *argv);
-                --argc;
-                stopOption = true;
-                break;
-            default:
-                printf("mandelbrot: illegal option %c\n", c);
-                argc = -1;
-                break;
+        const char *option = argv[argIndex];
+        const char *value;
+        if (strcmp(option, "--") == 0) {
+            argIndex++;
+            break;
+        }
+        if (option[0] != '-' || !isalpha((unsigned char)option[1])) {
+            break;
+        }
+        argIndex++;
+
+        if (argIndex >= argc) {
+            fprintf(stderr, "mandelbrot: missing value for option %s\n", option);
+            return 1;
+        }
+        value = argv[argIndex++];
+
+        if (strcmp(option, "-c") == 0) {
+            contourLevels = atoi(value);
+        } else if (strcmp(option, "-f") == 0) {
+            fractalType = atoi(value);
+        } else if (strcmp(option, "-i") == 0) {
+            maxIterations = atoi(value);
+        } else if (strcmp(option, "-p") == 0) {
+            perturbation = atoi(value);
+        } else if (strcmp(option, "-s") == 0) {
+            maxPixels = atoi(value);
+        } else if (strcmp(option, "-t") == 0) {
+            colorTheme = value;
+        } else if (strcmp(option, "-o") == 0) {
+            if (strlen(value) >= sizeof(outputPrefix)) {
+                fprintf(stderr, "mandelbrot: output prefix is too long\n");
+                return 1;
             }
-            if (stopOption) {
-                break;
-            }
+            strcpy(outputPrefix, value);
+        } else {
+            fprintf(stderr, "mandelbrot: illegal option %s\n", option);
+            return 1;
         }
     }
 
-    if (argc < 4) {
-        printf("Usage: mandelbrot [-c contours] [-f fractal] [-i iterations] [-p perturbation] [-s size] [-t theme] [-o output-prefix] x_min x_max y_min y_max [x_j y_j]\n");
+    positionalCount = argc - argIndex;
+    if (positionalCount < 4) {
+        printf("Usage: mandelbrot [-c contours] [-f fractal] [-i iterations] [-p perturbation] [-s size] [-t theme-name] [-o output-prefix] x_min x_max y_min y_max [x_j y_j]\n");
         printf("    x_j and y_j specify the Julia parameter and default to 0.0 when omitted.\n");
         printf("    -p 1 uses perturbation, -p 0 does not. Default for this build: %d.\n", PERTURBATION);
+        printf("    -t accepts bubblegum, candy, cosmic, fire, floral, hot, imperial, ocean, rainbow, volcano, or text.\n");
         printf("Examples:\n");
-        printf("    Mandelbrot Set: mandelbrot -c 64 -f 1 -i 2048 -s 1024 -t 3 -2.5 1.0 -1.3 1.3 0.0 0.0\n");
-        printf("    Julia Set:      mandelbrot -c 64 -f 2 -i 2048 -s 1024 -t 3 -1.5 1.5 -1.5 1.5 0.45 0.1428\n");
+        printf("    Mandelbrot Set: mandelbrot -c 64 -f 1 -i 2048 -s 1024 -t cosmic -2.5 1.0 -1.3 1.3 0.0 0.0\n");
+        printf("    Julia Set:      mandelbrot -c 64 -f 2 -i 2048 -s 1024 -t cosmic -1.5 1.5 -1.5 1.5 0.45 0.1428\n");
         return 1;
     }
 
-    if (argc >= 4)
-    {
-        #ifdef REAL_QUAD
-            xMin = strtoflt128(*++argv, NULL);
-            xMax = strtoflt128(*++argv, NULL);
-            yMin = strtoflt128(*++argv, NULL);
-            yMax = strtoflt128(*++argv, NULL);
-        #else
-            #ifdef REAL_LONG
-                xMin = strtold(*++argv, NULL);
-                xMax = strtold(*++argv, NULL);
-                yMin = strtold(*++argv, NULL);
-                yMax = strtold(*++argv, NULL);
-            #else
-                xMin = atof(*++argv);
-                xMax = atof(*++argv);
-                yMin = atof(*++argv);
-                yMax = atof(*++argv);
-            #endif  // REAL_LONG
-        #endif  // REAL_QUAD
+    paletteFormula = getRGBFormula(colorTheme);
+    if (paletteFormula == NULL && strcmp(colorTheme, "text") != 0) {
+        fprintf(stderr, "mandelbrot: unknown color theme '%s'\n", colorTheme);
+        return 1;
     }
 
-    if (argc == 6 && fractalType == 2)
+    #ifdef REAL_QUAD
+        xMin = strtoflt128(argv[argIndex++], NULL);
+        xMax = strtoflt128(argv[argIndex++], NULL);
+        yMin = strtoflt128(argv[argIndex++], NULL);
+        yMax = strtoflt128(argv[argIndex++], NULL);
+    #else
+        #ifdef REAL_LONG
+            xMin = strtold(argv[argIndex++], NULL);
+            xMax = strtold(argv[argIndex++], NULL);
+            yMin = strtold(argv[argIndex++], NULL);
+            yMax = strtold(argv[argIndex++], NULL);
+        #else
+            xMin = atof(argv[argIndex++]);
+            xMax = atof(argv[argIndex++]);
+            yMin = atof(argv[argIndex++]);
+            yMax = atof(argv[argIndex++]);
+        #endif  // REAL_LONG
+    #endif  // REAL_QUAD
+
+    if (positionalCount == 6 && fractalType == 2)
     {
         #ifdef REAL_QUAD
-            xC = strtoflt128(*++argv, NULL);
-            yC = strtoflt128(*++argv, NULL);
+            xC = strtoflt128(argv[argIndex++], NULL);
+            yC = strtoflt128(argv[argIndex++], NULL);
         #else
             #ifdef REAL_LONG
-                xC = strtold(*++argv, NULL);
-                yC = strtold(*++argv, NULL);
+                xC = strtold(argv[argIndex++], NULL);
+                yC = strtold(argv[argIndex++], NULL);
             #else
-                xC = atof(*++argv);
-                yC = atof(*++argv);
+                xC = atof(argv[argIndex++]);
+                yC = atof(argv[argIndex++]);
             #endif  // REAL_LONG
         #endif  // REAL_QUAD
     }
@@ -209,13 +209,13 @@ int main(int argc, char *argv[])
     }
 
     outputPoints(csvFile, cpoints, domain, screen, contourLevels);
-    if (colorTheme == 0) {
+    if (strcmp(colorTheme, "text") == 0) {
         printPointsInSet(textFile, cpoints, screen, maxIterations, '*');
     }
 
     free(cpoints);
 
-    if (colorTheme > 0 && createGnuplotScipt(plotFile, pngFile, csvFile, contourLevels, nPx, nPy, colorTheme) != NULL)
+    if (paletteFormula != NULL && createGnuplotScipt(plotFile, pngFile, csvFile, contourLevels, nPx, nPy, paletteFormula) != NULL)
     {
         char command[300];
         snprintf(command, sizeof(command), "gnuplot < %s", plotFile);
@@ -431,7 +431,7 @@ FILE *printPointsInSet(char *fileName, const struct cpoint *cpoints, const struc
     fclose(fp);
 }
 
-FILE *createGnuplotScipt(char *fileName, char *pngFile, char *csvFile, unsigned int contourLevels, unsigned int width, unsigned int height, unsigned int colorTheme)
+FILE *createGnuplotScipt(char *fileName, char *pngFile, char *csvFile, unsigned int contourLevels, unsigned int width, unsigned int height, const char *paletteFormula)
 {
     FILE *fp;
     if ((fp = fopen(fileName, "w")) == NULL) {
@@ -454,7 +454,7 @@ FILE *createGnuplotScipt(char *fileName, char *pngFile, char *csvFile, unsigned 
     fprintf(fp, "set contour base\n");
     fprintf(fp, "set view map\n");
     fprintf(fp, "set cntrparam levels %d\n", contourLevels);
-    fprintf(fp, "set palette rgbformulae %s\n", getRGBFormula(colorTheme));
+    fprintf(fp, "set palette rgbformulae %s\n", paletteFormula);
     fprintf(fp, "\n");
     fprintf(fp, "set size ratio -1\n");
     fprintf(fp, "set lmargin at screen 0\n");
@@ -469,45 +469,17 @@ FILE *createGnuplotScipt(char *fileName, char *pngFile, char *csvFile, unsigned 
     return fp;
 }
 
-char *getRGBFormula(unsigned int colorTheme)
+const char *getRGBFormula(const char *colorTheme)
 {
-    char *colorCode;
-    switch (colorTheme) {
-        case 1:  // Bubblegum
-            colorCode = "21,23,3";
-            break;
-        case 2:  // Candy
-            colorCode = "3,26,3";
-            break;
-        case 3:  // Cosmic
-            colorCode = "30,31,32";
-            break;
-        case 4:  // Fire
-            colorCode = "21,22,23";
-            break;
-        case 5:  // Floral
-            colorCode = "3,13,17";
-            break;
-        case 6:  // Hot
-            colorCode = "34,35,36";
-            break;
-        case 7:  // Imperial
-            colorCode = "3,23,21";
-            break;
-        case 8:  // Ocean
-            colorCode = "23,26,3";
-            break;
-        case 9:  // Rainbow
-            colorCode = "22,13,15";
-            break;
-        case 10:  // Volcano
-            colorCode = "7,5,15";
-            break;
-        default:
-            printf("mandelbrot: unknown color theme %d. Using default theme.\n", colorTheme);
-            colorCode = "7,5,15";
-            break;
-    }
-
-    return colorCode;
-} 
+    if (strcmp(colorTheme, "bubblegum") == 0) return "21,23,3";
+    if (strcmp(colorTheme, "candy") == 0) return "3,26,3";
+    if (strcmp(colorTheme, "cosmic") == 0) return "30,31,32";
+    if (strcmp(colorTheme, "fire") == 0) return "21,22,23";
+    if (strcmp(colorTheme, "floral") == 0) return "3,13,17";
+    if (strcmp(colorTheme, "hot") == 0) return "34,35,36";
+    if (strcmp(colorTheme, "imperial") == 0) return "3,23,21";
+    if (strcmp(colorTheme, "ocean") == 0) return "23,26,3";
+    if (strcmp(colorTheme, "rainbow") == 0) return "22,13,15";
+    if (strcmp(colorTheme, "volcano") == 0) return "7,5,15";
+    return NULL;
+}
