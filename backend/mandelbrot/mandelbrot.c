@@ -495,7 +495,7 @@ char *getRGBFormula(unsigned int colorTheme)
             colorCode = "3,23,21";
             break;
         case 8:  // Ocean
-            colorCode = "23,26,3";
+            colorCode = "23,35,3";
             break;
         case 9:  // Rainbow
             colorCode = "22,13,15";
