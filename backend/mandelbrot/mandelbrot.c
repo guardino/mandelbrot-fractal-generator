@@ -498,7 +498,7 @@ char *getRGBFormula(unsigned int colorTheme)
             colorCode = "23,26,3";
             break;
         case 9:  // Rainbow
-            colorCode = "22,13,17";
+            colorCode = "22,13,15";
             break;
         case 10:  // Volcano
             colorCode = "7,5,15";
