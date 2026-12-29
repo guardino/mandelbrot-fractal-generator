@@ -14,26 +14,9 @@ const {
 const use_80bit_precision  = 1.0e-11;  // 1.0e-13 is the limit
 const use_128bit_precision = 1.0e-15;  // 1.0e-16 is the limit
 
-const colorThemes = [
-  "bubblegum",
-  "candy",
-  "cosmic",
-  "fire",
-  "floral",
-  "hot",
-  "imperial",
-  "ocean",
-  "rainbow",
-  "volcano"
-];
-
 var isWin = process.platform === "win32";
 
 exports.createPost = (req, res, next) => {
-  if (!isValidColorTheme(req.body.theme)) {
-    return res.status(400).json({ message: "Invalid color theme." });
-  }
-
   imagePath = generateMandelbrot(req);
 
   const post = new Post({
@@ -72,10 +55,6 @@ exports.createPost = (req, res, next) => {
 };
 
 exports.updatePost = (req, res, next) => {
-  if (!isValidColorTheme(req.body.theme)) {
-    return res.status(400).json({ message: "Invalid color theme." });
-  }
-
   imagePath = generateMandelbrot(req);
 
   const updatedPost = new Post({
@@ -228,10 +207,6 @@ function deleteImage(req, post) {
   }
 }
 
-function isValidColorTheme(theme) {
-  return typeof theme === "string" && colorThemes.indexOf(theme) !== -1;
-}
-
 function generateMandelbrot(req) {
   var bit_accuracy = "64";
   if (Math.abs(req.body.xMax - req.body.xMin) < use_128bit_precision || Math.abs(req.body.yMax - req.body.yMin) < use_128bit_precision) {
@@ -262,7 +237,7 @@ function generateMandelbrot(req) {
     "-f", String(req.body.fractal),
     "-i", String(req.body.iterations),
     "-s", String(req.body.size),
-    "-t", req.body.theme,
+    "-t", String(req.body.theme),
     "-o", outputPrefix,
     ...coordinateArgs
   ];

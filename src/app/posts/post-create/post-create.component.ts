@@ -59,16 +59,16 @@ export class PostCreateComponent implements OnInit, OnDestroy {
   ];
 
   themes = [
-    { name: "Bubblegum", value: "bubblegum" },
-    { name: "Candy",     value: "candy" },
-    { name: "Cosmic",    value: "cosmic" },
-    { name: "Fire",      value: "fire" },
-    { name: "Floral",    value: "floral" },
-    { name: "Hot",       value: "hot" },
-    { name: "Imperial",  value: "imperial" },
-    { name: "Ocean",     value: "ocean" },
-    { name: "Rainbow",   value: "rainbow" },
-    { name: "Volcano",   value: "volcano" }
+    { name: "Bubblegum", value:  "1" },
+    { name: "Candy",     value:  "2" },
+    { name: "Cosmic",    value:  "3" },
+    { name: "Fire",      value:  "4" },
+    { name: "Floral",    value:  "5" },
+    { name: "Hot",       value:  "6" },
+    { name: "Imperial",  value:  "7" },
+    { name: "Ocean",     value:  "8" },
+    { name: "Rainbow",   value:  "9" },
+    { name: "Volcano",   value: "10" }
   ];
 
   private mode = "create";
@@ -106,7 +106,7 @@ export class PostCreateComponent implements OnInit, OnDestroy {
       xC:   this.isJulia ? "0.285" : "0",
       yC:   this.isJulia ?  "0.01" : "0",
       contours: this.contourList[1].value,
-      theme: "cosmic",
+      theme: this.themes[2].value,
       iterations: this.iterationList[2].value,
       size: this.sizeList[1].value,
       fractal: this.isJulia ? "2" : "1"
@@ -225,7 +225,7 @@ export class PostCreateComponent implements OnInit, OnDestroy {
             xC: this.displayedJuliaConstants.xC,
             yC: this.displayedJuliaConstants.yC,
             contours: this.post.contours != null ? this.post.contours : this.contourList[1].value,
-            theme: this.post.theme != null ? this.post.theme : "volcano",
+            theme: this.post.theme != null ? this.post.theme : this.themes[9].value,
             iterations: this.post.iterations != null ? this.post.iterations : this.iterationList[1].value,
             size: this.post.size != null ? this.post.size : this.sizeList[2].value,
             fractal: this.post.fractal != null ? this.post.fractal : "1"
