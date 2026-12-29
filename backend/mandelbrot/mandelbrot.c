@@ -477,7 +477,7 @@ char *getRGBFormula(unsigned int colorTheme)
             colorCode = "21,23,3";
             break;
         case 2:  // Candy
-            colorCode = "3,11,16";
+            colorCode = "3,26,3";
             break;
         case 3:  // Cosmic
             colorCode = "30,31,32";
@@ -486,7 +486,7 @@ char *getRGBFormula(unsigned int colorTheme)
             colorCode = "21,22,23";
             break;
         case 5:  // Floral
-            colorCode = "33,13,10";
+            colorCode = "3,13,17";
             break;
         case 6:  // Hot
             colorCode = "34,35,36";
@@ -495,10 +495,10 @@ char *getRGBFormula(unsigned int colorTheme)
             colorCode = "3,23,21";
             break;
         case 8:  // Ocean
-            colorCode = "23,28,3";
+            colorCode = "23,26,3";
             break;
         case 9:  // Rainbow
-            colorCode = "22,13,-31";
+            colorCode = "22,13,17";
             break;
         case 10:  // Volcano
             colorCode = "7,5,15";
